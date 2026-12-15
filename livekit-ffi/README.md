@@ -21,6 +21,23 @@ cargo build -p livekit-ffi --no-default-features --features 'room-apis rustls-tl
 
 Mode specific source lives in `src/room_apis/`.
 
+### Zero playout delay
+
+After FFI initialization, send `EnableZeroPlayoutDelayRequest` before creating
+local tracks or connecting rooms. The synchronous response has no `error` on
+success. Repeating the request is allowed; an active default WebRTC runtime
+causes an error without changing its policy. A compatible native FFI build is
+required: check both the nonzero response handle and the expected response
+variant before reporting success. Always release the response handle.
+
+The option applies to native video receivers across rooms sharing the runtime.
+It persists through FFI disposal and reinitialization while the native library
+stays loaded, including repeated Unity Editor Play Mode sessions. There is no
+disable request. Omitting it preserves the default policy in a fresh process. Lower
+receiver buffering can trade frame continuity for latency and does not guarantee
+zero end-to-end delay. Client SDKs must expose the request and ship matching FFI
+binaries before applications can use it.
+
 ## `core-modules`
 
 Core business logic exposed purely over
