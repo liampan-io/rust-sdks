@@ -438,6 +438,12 @@ impl RoomDataStreamOptions {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct RoomOptions {
+    /// Optional bandwidth constraints for each newly created publisher connection.
+    ///
+    /// Applied before its first offer, including single-PC joins and full reconnects.
+    /// Signal resumes and renegotiations keep the existing estimate. `None` preserves
+    /// the SDK's automatic startup policy. Invalid values fail before connecting.
+    pub publisher_bitrate: Option<crate::PublisherBitrate>,
     pub auto_subscribe: bool,
     pub adaptive_stream: bool,
     pub dynacast: bool,
@@ -468,6 +474,7 @@ pub struct RoomOptions {
 impl Default for RoomOptions {
     fn default() -> Self {
         Self {
+            publisher_bitrate: None,
             auto_subscribe: true,
             adaptive_stream: false,
             dynacast: false,
@@ -656,6 +663,10 @@ impl Room {
         token: &str,
         mut options: RoomOptions,
     ) -> RoomResult<(Self, mpsc::UnboundedReceiver<RoomEvent>)> {
+        if let Some(bitrate) = options.publisher_bitrate {
+            bitrate.validate()?;
+        }
+
         // TODO(theomonnom): move connection logic to the RoomSession
 
         let with_dc_encryption = options.encryption.is_some();
@@ -696,6 +707,7 @@ impl Room {
             url,
             token,
             EngineOptions {
+                publisher_bitrate: options.publisher_bitrate,
                 rtc_config: options.rtc_config.clone(),
                 signal_options,
                 join_retries: options.join_retries,
