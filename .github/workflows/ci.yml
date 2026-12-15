@@ -80,10 +80,8 @@ jobs:
               - '!livekit-ffi-node-bindings/pnpm-lock.yaml'
               - '!livekit-ffi-node-bindings/pnpm-workspace.yaml'
               - '!livekit-ffi-node-bindings/**/package.json'
-              # - Gradle files. Only `cargo make android-package` reads them,
-              #   and no job of this workflow runs it.
-              - '!**/*.gradle.kts'
-              - '!**/gradle/wrapper/**'
+              # Gradle scripts and wrappers remain included: the Android
+              # build validates both the production AAR and minified consumers.
             dart:
               - 'livekit-ffi/src/core_modules/**'
               - 'livekit-ffi/src/lib.rs'

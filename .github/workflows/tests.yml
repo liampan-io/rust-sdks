@@ -139,6 +139,17 @@ jobs:
             libxcomposite-dev \
             libglib2.0-dev
 
+      - name: Set up JDK for Android JNI bridge tests
+        if: ${{ runner.os != 'Windows' }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Test Android JNI lifecycle and sanitizers on host
+        if: ${{ runner.os != 'Windows' }}
+        run: python3 webrtc-sys/tests/android_texture/run.py
+
       - name: Run LiveKit dev server
         uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2
         with:

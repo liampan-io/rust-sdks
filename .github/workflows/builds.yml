@@ -170,6 +170,46 @@ jobs:
           # FIXME: wgpu_room does not link on aarch64
           cargo ndk --target ${{ matrix.target }} build --release -p livekit --workspace -vv
 
+      - name: Set up JDK for Android consumer checks
+        if: matrix.target == 'aarch64-linux-android'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check Android texture API borrowing
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          # The preceding cargo-ndk process does not export its environment
+          # to this step. Use the same default Android API level (21), while
+          # keeping raw Cargo JSON for the checker's artifact discovery.
+          ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin"
+          export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android21-clang"
+          export CXX_aarch64_linux_android="$ndk_bin/aarch64-linux-android21-clang++"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          rustfmt --edition 2021 --check libwebrtc/tests/android_texture/*.rs
+          python3 libwebrtc/tests/android_texture/check.py --target aarch64-linux-android --release
+
+      - name: Install Android consumer SDK packages
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          # Hosted runners install the command-line tools outside PATH.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-34' 'build-tools;34.0.0' 'build-tools;35.0.0'
+
+      - name: Check Android JNI signatures after R8
+        if: matrix.target == 'aarch64-linux-android'
+        run: >-
+          python3 webrtc-sys/tests/android_texture/check_r8.py
+          target/${{ matrix.target }}/release/libwebrtc.jar
+
+      - name: Check Release JAR and AAR consumers
+        if: matrix.target == 'aarch64-linux-android'
+        run: >-
+          python3 webrtc-sys/tests/android_texture/check_consumer.py
+          target/${{ matrix.target }}/release/libwebrtc.jar
+
       # `--workspace` above builds livekit-ffi with its default features, which
       # select livekit-ffi/room-apis. core-modules is mutually exclusive with
       # it, so it needs its own invocation or nothing would compile the
