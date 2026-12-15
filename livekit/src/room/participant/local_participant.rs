@@ -1155,8 +1155,9 @@ impl LocalParticipant {
     /// schema before publishing any data track that references it, so that
     /// subscribers can resolve the schema by its ID.
     ///
-    /// A schema can only be defined once. Attempting to redefine an existing
-    /// schema returns an error.
+    /// The server controls write permission and replacement behavior. Server
+    /// 1.14 requires the token's `can_update_own_metadata` grant and replaces
+    /// a definition stored under the same schema ID.
     ///
     /// # Arguments
     ///
