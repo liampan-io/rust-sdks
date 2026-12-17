@@ -1,0 +1,116 @@
+name: Diagnose Windows session crash
+on:
+  push:
+    branches: [codex/diagnose-windows-session]
+    paths:
+      - '.github/workflows/diagnose-windows-session.yml'
+      - '.github/scripts/diagnose_windows_session.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    name: Windows comparison (${{ matrix.case }})
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: failing-base
+            revision: 00a2140d9079de8f80480e2b565c09a89f79d11a
+          - case: failing-pr
+            revision: 5d81923de9af84271b8230b7c1b635daff0726d9
+          - case: current-main
+            revision: e354280b0ee38defda765bbdc513cb174644476d
+          - case: current-pr
+            revision: 33489c6b73c50c1c53def421b1b02e6bbdc6d13a
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_LOG: info
+      RUST_BACKTRACE: full
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - name: Checkout diagnostic harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: harness
+      - name: Checkout fixed source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: liampan-io/rust-sdks
+          ref: ${{ matrix.revision }}
+          path: source
+          submodules: true
+      - name: Setup Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          toolchain: '1.97.1'
+          target: x86_64-pc-windows-msvc
+          cache: false
+          rustflags: ''
+      - name: Install Protoc
+        uses: arduino/setup-protoc@a8b67ba40b37d35169e222f3bb352603327985b6
+        with:
+          version: '25.2'
+          repo-token: ${{ github.token }}
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      - name: Enable compiler cache when available
+        shell: bash
+        run: |
+          if sccache --start-server; then
+            echo 'RUSTC_WRAPPER=sccache' >> "$GITHUB_ENV"
+          fi
+      - name: Cache registry downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: windows-session-registry-${{ hashFiles('source/Cargo.lock') }}
+          restore-keys: Windows-cargo-registry-
+      - name: Record debugger and runner environment
+        shell: pwsh
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb)) { throw "Windows SDK cdb.exe unavailable: $cdb" }
+          "CDB_EXE=$cdb" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsBuildNumber | ConvertTo-Json > diagnostics/runner.json
+          rustc -Vv >> diagnostics/toolchain.txt
+          Get-Item Env:ImageOS,Env:ImageVersion | Format-List >> diagnostics/toolchain.txt
+      - name: Start fixed LiveKit server
+        id: server
+        uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2
+        with:
+          github-token: ${{ github.token }}
+          version: v1.14.1
+          config: |
+            enable_participant_data_blob: true
+            limit:
+              max_data_tracks_per_participant: 300
+      - name: Build original workspace feature graph and repeat session tests
+        shell: pwsh
+        env:
+          DIAGNOSTIC_CASE: ${{ matrix.case }}
+          DIAGNOSTIC_REVISION: ${{ matrix.revision }}
+        run: python harness/.github/scripts/diagnose_windows_session.py source diagnostics
+      - name: Preserve server log
+        if: always()
+        shell: pwsh
+        env:
+          SERVER_LOG: ${{ steps.server.outputs.log-path }}
+        run: |
+          if ($env:SERVER_LOG -and (Test-Path $env:SERVER_LOG)) {
+            Copy-Item $env:SERVER_LOG diagnostics/livekit-server.jsonl
+          }
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-session-${{ matrix.case }}
+          path: diagnostics/
+          retention-days: 3
+          if-no-files-found: error
